@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: agent-guardrails-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: GUARDRAILS_API_KEY
+        generateValue: true   # Render generates a strong key; read it in the dashboard.
+      - key: GUARDRAILS_DB_PATH
+        value: /tmp/guardrails.db
+      - key: PORT
+        value: "3000"
+      - key: LOG_LEVEL
+        value: info
