@@ -55,8 +55,14 @@ export function buildApp(opts: BuildAppOptions): FastifyInstance {
   const rules = createDefaultRules(DEFAULT_TREASURY_POLICY);
   const engine = new PolicyEngine(new SqliteDecisionSink(db), rules);
 
-  // Auth hook — skips health.
+  // CORS & Auth hook.
   app.addHook("onRequest", async (req, reply) => {
+    reply.header("Access-Control-Allow-Origin", "*");
+    reply.header("Access-Control-Allow-Methods", "GET,POST,OPTIONS,PUT,PATCH,DELETE");
+    reply.header("Access-Control-Allow-Headers", "Content-Type,x-api-key");
+    if (req.method === "OPTIONS") {
+      return reply.code(204).send();
+    }
     if (req.url === "/healthz" || req.url === "/") return;
     const provided = req.headers["x-api-key"];
     if (typeof provided !== "string" || !safeEqual(provided, opts.apiKey)) {
