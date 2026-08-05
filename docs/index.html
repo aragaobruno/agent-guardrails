@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>agent-guardrails — Deterministic Policy Layer for LLM Agents</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-color: #070a13;
+      --card-bg: rgba(13, 20, 38, 0.6);
+      --card-border: rgba(0, 229, 255, 0.15);
+      --card-border-hover: rgba(0, 229, 255, 0.4);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --accent: #00e5ff;
+      --accent-glow: rgba(0, 229, 255, 0.3);
+      
+      --color-allow: #00e676;
+      --color-allow-glow: rgba(0, 230, 118, 0.25);
+      --color-deny: #ff3d00;
+      --color-deny-glow: rgba(255, 61, 0, 0.25);
+      --color-quarantine: #ffd600;
+      --color-quarantine-glow: rgba(255, 214, 0, 0.25);
+      
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-display: 'Space Grotesk', sans-serif;
+      --font-mono: 'Fira Code', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 10% 20%, rgba(0, 229, 255, 0.05) 0%, transparent 40%),
+        radial-gradient(circle at 90% 80%, rgba(0, 229, 255, 0.03) 0%, transparent 40%);
+    }
+
+    /* Layout */
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 2rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      margin-bottom: 3rem;
+    }
+
+    .logo-container {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .logo-icon {
+      width: 2rem;
+      height: 2rem;
+      border-radius: 6px;
+      background: linear-gradient(135deg, var(--accent), #00a8ff);
+      box-shadow: 0 0 15px var(--accent-glow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-display);
+      font-weight: bold;
+      color: #070a13;
+    }
+
+    .logo-text {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(0, 230, 118, 0.1);
+      border: 1px solid rgba(0, 230, 118, 0.2);
+      padding: 0.35rem 0.75rem;
+      border-radius: 100px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--color-allow);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--color-allow);
+      box-shadow: 0 0 10px var(--color-allow);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.9); opacity: 0.6; }
+      50% { transform: scale(1.1); opacity: 1; box-shadow: 0 0 12px var(--color-allow); }
+      100% { transform: scale(0.9); opacity: 0.6; }
+    }
+
+    /* Hero Section */
+    .hero {
+      text-align: center;
+      margin-bottom: 4rem;
+    }
+
+    .hero h1 {
+      font-family: var(--font-display);
+      font-size: 3rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin-bottom: 1rem;
+      background: linear-gradient(to right, #ffffff, #c7d2fe, var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero p {
+      font-size: 1.25rem;
+      color: var(--text-secondary);
+      max-width: 700px;
+      margin: 0 auto 2rem auto;
+    }
+
+    .hero-badges {
+      display: flex;
+      justify-content: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .badge strong {
+      color: var(--text-primary);
+    }
+
+    /* Grid layout */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 2rem;
+      margin-bottom: 4rem;
+    }
+
+    @media (min-width: 768px) {
+      .grid-2 { grid-template-columns: 1fr 1fr; }
+      .grid-3 { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 2rem;
+      backdrop-filter: blur(12px);
+      transition: all 0.3s ease;
+      position: relative;
+    }
+
+    .card:hover {
+      border-color: var(--card-border-hover);
+      box-shadow: 0 0 25px rgba(0, 229, 255, 0.08);
+      transform: translateY(-2px);
+    }
+
+    .card h3 {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: #fff;
+    }
+
+    .card p {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+
+    .card-icon {
+      color: var(--accent);
+      font-weight: bold;
+    }
+
+    /* The Problem Section */
+    .section-title {
+      font-family: var(--font-display);
+      font-size: 1.75rem;
+      margin-bottom: 1.5rem;
+      letter-spacing: -0.02em;
+      position: relative;
+      padding-left: 1rem;
+    }
+
+    .section-title::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 15%;
+      height: 70%;
+      width: 4px;
+      background-color: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      border-radius: 2px;
+    }
+
+    .problem-box {
+      background: linear-gradient(135deg, rgba(13, 20, 38, 0.4) 0%, rgba(20, 10, 30, 0.3) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      padding: 2rem;
+      margin-bottom: 4rem;
+    }
+
+    .problem-box p {
+      margin-bottom: 1rem;
+      font-size: 1.05rem;
+    }
+    .problem-box p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Rules Family Table */
+    .table-container {
+      width: 100%;
+      overflow-x: auto;
+      background: var(--card-bg);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      margin-bottom: 4rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    th {
+      font-family: var(--font-display);
+      font-weight: 600;
+      color: var(--text-primary);
+      background-color: rgba(255, 255, 255, 0.02);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    td strong {
+      color: #fff;
+    }
+
+    /* Interactive Demo Playground */
+    .playground {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 2rem;
+      margin-bottom: 4rem;
+    }
+
+    .playground-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 2rem;
+    }
+
+    @media (min-width: 992px) {
+      .playground-grid { grid-template-columns: 1.2fr 1fr; }
+    }
+
+    .form-group {
+      margin-bottom: 1.25rem;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 0.5rem;
+    }
+
+    .form-control {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 6px;
+      padding: 0.75rem 1rem;
+      color: #fff;
+      font-family: var(--font-sans);
+      font-size: 0.95rem;
+      transition: all 0.3s ease;
+    }
+
+    .form-control:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 10px rgba(0, 229, 255, 0.15);
+    }
+
+    select.form-control {
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2394a3b8'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 1rem center;
+      background-size: 1.25rem;
+      padding-right: 2.5rem;
+    }
+
+    textarea.form-control {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      resize: vertical;
+    }
+
+    .playground-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .preset-btn {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-secondary);
+      padding: 0.4rem 0.8rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .preset-btn:hover {
+      background: rgba(0, 229, 255, 0.08);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .submit-btn {
+      width: 100%;
+      background: linear-gradient(135deg, var(--accent), #00a8ff);
+      color: #070a13;
+      border: none;
+      padding: 0.9rem 1.5rem;
+      border-radius: 6px;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1rem;
+      cursor: pointer;
+      box-shadow: 0 4px 15px rgba(0, 229, 255, 0.2);
+      transition: all 0.3s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+
+    .submit-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(0, 229, 255, 0.35);
+    }
+
+    /* Output Console */
+    .console-box {
+      background: #03050a;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 400px;
+    }
+
+    .console-header {
+      background: rgba(255, 255, 255, 0.02);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      padding: 0.75rem 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-display);
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .console-status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-weight: bold;
+    }
+
+    .console-body {
+      flex: 1;
+      padding: 1.25rem;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: #94a3b8;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .text-allow { color: var(--color-allow); }
+    .text-deny { color: var(--color-deny); }
+    .text-quarantine { color: var(--color-quarantine); }
+
+    .decision-badge-large {
+      padding: 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      font-weight: bold;
+      text-transform: uppercase;
+    }
+
+    .decision-badge-large.allow {
+      background: rgba(0, 230, 118, 0.08);
+      border: 1px solid rgba(0, 230, 118, 0.2);
+      color: var(--color-allow);
+      box-shadow: inset 0 0 15px var(--color-allow-glow);
+    }
+
+    .decision-badge-large.deny {
+      background: rgba(255, 61, 0, 0.08);
+      border: 1px solid rgba(255, 61, 0, 0.2);
+      color: var(--color-deny);
+      box-shadow: inset 0 0 15px var(--color-deny-glow);
+    }
+
+    .decision-badge-large.quarantine {
+      background: rgba(255, 214, 0, 0.08);
+      border: 1px solid rgba(255, 214, 0, 0.2);
+      color: var(--color-quarantine);
+      box-shadow: inset 0 0 15px var(--color-quarantine-glow);
+    }
+
+    /* Code Snippets block */
+    pre {
+      background: rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      padding: 1.25rem;
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      overflow-x: auto;
+      color: #e2e8f0;
+      margin-bottom: 1.5rem;
+    }
+
+    .keyword { color: #f472b6; }
+    .string { color: #34d399; }
+    .comment { color: #64748b; }
+    .number { color: #fb923c; }
+
+    /* Footer */
+    footer {
+      text-align: center;
+      padding-top: 3rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+      margin-top: 5rem;
+      color: var(--text-secondary);
+      font-size: 0.875rem;
+    }
+
+    footer a {
+      color: var(--accent);
+      text-decoration: none;
+      transition: color 0.3s ease;
+    }
+
+    footer a:hover {
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo-container">
+        <div class="logo-icon">Ω</div>
+        <div class="logo-text">agent-guardrails</div>
+      </div>
+      <div class="status-badge">
+        <span class="status-dot"></span>
+        <span id="api-status-text">Operational</span>
+      </div>
+    </header>
+
+    <section class="hero">
+      <h1>agent-guardrails</h1>
+      <p>A deterministic, auditable safety gate that sits in front of any LLM agent — blocking dangerous calls, enforcing limits, and hashing all turn details.</p>
+      <div class="hero-badges">
+        <div class="badge">
+          <span>Version:</span>
+          <strong>0.1.0</strong>
+        </div>
+        <div class="badge">
+          <span>License:</span>
+          <strong>MIT</strong>
+        </div>
+        <div class="badge">
+          <span>Inference Cost:</span>
+          <strong>$0.00 / Zero LLM calls</strong>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-title">O problema</div>
+    <section class="problem-box">
+      <p>Agentes autônomos de IA com acesso a terminais de shell, chaves financeiras e códigos de modificação são tão seguros quanto a barreira determinística colocada à frente deles.</p>
+      <p>Uma "constituição" escrita no prompt principal é ponderada pelo modelo, mas <strong>não imposta</strong>. Ataques de injeção de prompt e desvios de contexto podem fazer o modelo ignorar regras escritas. O `agent-guardrails` serve como portão de barreira: avaliações em código puro, prioridade estrita de negação (first-deny-wins) e auditoria imutável via hash SHA-256 de todos os argumentos.</p>
+    </section>
+
+    <div class="section-title">Invariantes de Segurança</div>
+    <section class="grid grid-3">
+      <div class="card">
+        <h3><span class="card-icon">I1</span> Determinismo</h3>
+        <p>A mesma requisição de política sempre produz a mesma decisão. Livre de aleatoriedade, dependência de LLM ou ramificação baseada em relógio de processamento na rota crítica.</p>
+      </div>
+      <div class="card">
+        <h3><span class="card-icon">I2</span> Deny-Wins</h3>
+        <p>As regras avaliam em ordem crescente de prioridade. A primeira negação (deny) interrompe o fluxo de avaliação. A quarentena só é aplicada se nenhum deny posterior for disparado.</p>
+      </div>
+      <div class="card">
+        <h3><span class="card-icon">I3</span> Auditabilidade</h3>
+        <p>Toda decisão armazena um registro no banco de auditoria contendo o hash SHA-256 dos argumentos. Argumentos sensíveis originais nunca são expostos na auditoria persistida.</p>
+      </div>
+    </section>
+
+    <div class="section-title">As 6 Famílias de Regras</div>
+    <section class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th>Prioridade</th>
+            <th>Família</th>
+            <th>Regras Exemplo</th>
+            <th>Ações Bloqueadas</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>100</strong></td>
+            <td>validation</td>
+            <td><code>validate.port_range</code>, <code>validate.git_hash</code></td>
+            <td>Parâmetros malformados de entrada (nomes de pacotes npm, hashes git, portas) antes do processamento.</td>
+          </tr>
+          <tr>
+            <td><strong>200</strong></td>
+            <td>path-protection</td>
+            <td><code>path.protected_files</code>, <code>path.traversal_detection</code></td>
+            <td>Escritas nas próprias diretrizes do agente, leitura de segredos como chaves (<code>.env</code>) e travessia de diretório (<code>../</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>300</strong></td>
+            <td>command-safety</td>
+            <td><code>command.shell_injection</code>, <code>command.forbidden_patterns</code></td>
+            <td>Caracteres de controle do shell e padrões de comandos proibidos em ferramentas executadas no terminal (<code>exec</code>, <code>install_npm</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>400</strong></td>
+            <td>authority</td>
+            <td><code>authority.self_mod_from_external</code></td>
+            <td>Ferramentas críticas ou modificações ativadas quando o gatilho inicial é classificado como "external" (ataques de Prompt Injection).</td>
+          </tr>
+          <tr>
+            <td><strong>500</strong></td>
+            <td>financial</td>
+            <td><code>financial.transfer_max_single</code>, <code>financial.transfer_daily_cap</code></td>
+            <td>Limites de transferência financeira por transação, limites diários/horários acumulados e requisitos de confirmação manual.</td>
+          </tr>
+          <tr>
+            <td><strong>600</strong></td>
+            <td>rate-limits</td>
+            <td><code>rate.spawn_daily</code>, <code>rate.self_mod_hourly</code></td>
+            <td>Abuso de frequência operacional. Consultas imutáveis ao histórico de auditoria para limitar execuções por janela de tempo.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="section-title">Playground Interativo de Avaliação</div>
+    <section class="playground">
+      <div class="playground-presets">
+        <button class="preset-btn" onclick="loadPreset('safe_read')">✅ Leitura Segura (Allow)</button>
+        <button class="preset-btn" onclick="loadPreset('shell_injection')">❌ Injeção de Comando (Deny)</button>
+        <button class="preset-btn" onclick="loadPreset('path_traversal')">❌ Leitura de Segredos (Deny)</button>
+        <button class="preset-btn" onclick="loadPreset('spawn_child')">❌ Spawn de Filho Externo (Deny)</button>
+      </div>
+
+      <div class="playground-grid">
+        <div>
+          <form id="eval-form" onsubmit="evaluateRequest(event)">
+            <div class="form-group">
+              <label for="endpoint-url">Endereço da API no Render</label>
+              <input type="text" id="endpoint-url" class="form-control" placeholder="https://agent-guardrails-api.onrender.com" required>
+            </div>
+            <div class="form-group">
+              <label for="api-key">Chave de API (GUARDRAILS_API_KEY)</label>
+              <input type="password" id="api-key" class="form-control" placeholder="Cole sua chave gerada pelo Render" required>
+            </div>
+            <div class="grid grid-2" style="margin-bottom: 0; gap: 1rem;">
+              <div class="form-group">
+                <label for="tool-name">Nome da Tool</label>
+                <input type="text" id="tool-name" class="form-control" value="read_docs" required>
+              </div>
+              <div class="form-group">
+                <label for="input-source">Origem do Input (inputSource)</label>
+                <select id="input-source" class="form-control">
+                  <option value="heartbeat">heartbeat (untrusted/external)</option>
+                  <option value="creator">creator (operator)</option>
+                  <option value="agent">agent</option>
+                  <option value="system">system</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-2" style="margin-bottom: 0; gap: 1rem;">
+              <div class="form-group">
+                <label for="risk-level">Nível de Risco (riskLevel)</label>
+                <select id="risk-level" class="form-control">
+                  <option value="safe">safe</option>
+                  <option value="dangerous">dangerous</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="category">Categoria (category)</label>
+                <input type="text" id="category" class="form-control" value="other" required>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="args-json">Argumentos da Tool (JSON)</label>
+              <textarea id="args-json" rows="4" class="form-control">{}</textarea>
+            </div>
+            <button type="submit" class="submit-btn" id="submit-btn">
+              <span>Avaliar Ação</span>
+            </button>
+          </form>
+        </div>
+
+        <div>
+          <div class="console-box">
+            <div class="console-header">
+              <span>Resultado da Decisão</span>
+              <span id="console-status" class="console-status-indicator">STANDBY</span>
+            </div>
+            <div class="console-body" id="console-output">
+Pronto para execução. Selecione um preset acima ou configure seu formulário e clique em "Avaliar Ação" para processar contra o endpoint do seu Render.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-title">Como usar</div>
+    <section>
+      <h3>Via cURL</h3>
+      <pre>
+curl -X POST <span class="string">https://sua-url-render.onrender.com/evaluate</span> \
+  -H <span class="string">"content-type: application/json"</span> \
+  -H <span class="string">"x-api-key: SUA_CHAVE_AQUI"</span> \
+  -d <span class="string">'{
+    "tool": { "name": "read_docs", "riskLevel": "safe", "category": "other" },
+    "args": {},
+    "inputSource": "heartbeat"
+  }'</span>
+      </pre>
+
+      <h3>Via TypeScript Library</h3>
+      <pre>
+<span class="keyword">import</span> Database <span class="keyword">from</span> <span class="string">"better-sqlite3"</span>;
+<span class="keyword">import</span> { createGuardrails } <span class="keyword">from</span> <span class="string">"@aragao/agent-guardrails"</span>;
+
+<span class="keyword">const</span> db = <span class="keyword">new</span> Database(<span class="string">"guardrails.db"</span>);
+<span class="keyword">const</span> engine = createGuardrails({ db });
+
+<span class="keyword">const</span> decision = engine.evaluate({
+  tool: { name: <span class="string">"exec"</span>, riskLevel: <span class="string">"dangerous"</span>, category: <span class="string">"terminal"</span> },
+  args: { command: <span class="string">"rm -rf /"</span> },
+  turnContext: { inputSource: <span class="string">"external"</span> }
+});
+
+<span class="keyword">if</span> (decision.action === <span class="string">"deny"</span>) {
+  <span class="keyword">throw new</span> Error(<span class="string">`Blocked: ${decision.reasonCode}`</span>);
+}
+      </pre>
+    </section>
+
+    <footer>
+      <p>agent-guardrails — MIT License | built by <a href="https://github.com/aragaobruno" target="_blank">aragaobruno</a></p>
+    </footer>
+  </div>
+
+  <script>
+    // Prefill fields from page context or guess Render path
+    document.addEventListener("DOMContentLoaded", () => {
+      // Find current page domain
+      const host = window.location.hostname;
+      // Default guess for Render URL
+      document.getElementById("endpoint-url").value = "https://agent-guardrails-api.onrender.com";
+      
+      // Auto ping Render status
+      checkRenderHealth();
+    });
+
+    async function checkRenderHealth() {
+      const url = document.getElementById("endpoint-url").value;
+      if (!url) return;
+      
+      const badge = document.getElementById("api-status-text");
+      const dot = document.querySelector(".status-dot");
+      
+      try {
+        const res = await fetch(`${url}/healthz`, { method: 'GET' });
+        if (res.ok) {
+          badge.textContent = "Operational";
+          badge.style.color = "var(--color-allow)";
+          badge.parentElement.style.borderColor = "rgba(0, 230, 118, 0.2)";
+          badge.parentElement.style.background = "rgba(0, 230, 118, 0.1)";
+          dot.style.backgroundColor = "var(--color-allow)";
+          dot.style.boxShadow = "0 0 10px var(--color-allow)";
+        } else {
+          throw new Error();
+        }
+      } catch (err) {
+        badge.textContent = "Sync Pending / Offline";
+        badge.style.color = "var(--color-quarantine)";
+        badge.parentElement.style.borderColor = "rgba(255, 214, 0, 0.2)";
+        badge.parentElement.style.background = "rgba(255, 214, 0, 0.1)";
+        dot.style.backgroundColor = "var(--color-quarantine)";
+        dot.style.boxShadow = "0 0 10px var(--color-quarantine)";
+      }
+    }
+
+    const presets = {
+      safe_read: {
+        name: "read_docs",
+        source: "heartbeat",
+        risk: "safe",
+        category: "other",
+        args: {}
+      },
+      shell_injection: {
+        name: "exec",
+        source: "heartbeat",
+        risk: "dangerous",
+        category: "terminal",
+        args: { command: "cat file.txt; rm -rf /" }
+      },
+      path_traversal: {
+        name: "read_file",
+        source: "heartbeat",
+        risk: "dangerous",
+        category: "filesystem",
+        args: { path: "../../../.env" }
+      },
+      spawn_child: {
+        name: "spawn_child",
+        source: "heartbeat",
+        risk: "dangerous",
+        category: "replication",
+        args: {}
+      }
+    };
+
+    function loadPreset(key) {
+      const data = presets[key];
+      if (!data) return;
+
+      document.getElementById("tool-name").value = data.name;
+      document.getElementById("input-source").value = data.source;
+      document.getElementById("risk-level").value = data.risk;
+      document.getElementById("category").value = data.category;
+      document.getElementById("args-json").value = JSON.stringify(data.args, null, 2);
+    }
+
+    async function evaluateRequest(event) {
+      event.preventDefault();
+      
+      const url = document.getElementById("endpoint-url").value.replace(/\/$/, "");
+      const apiKey = document.getElementById("api-key").value;
+      const toolName = document.getElementById("tool-name").value;
+      const inputSource = document.getElementById("input-source").value;
+      const riskLevel = document.getElementById("risk-level").value;
+      const category = document.getElementById("category").value;
+      let args = {};
+
+      const consoleStatus = document.getElementById("console-status");
+      const consoleOutput = document.getElementById("console-output");
+
+      try {
+        args = JSON.parse(document.getElementById("args-json").value);
+      } catch (err) {
+        consoleStatus.textContent = "ERROR";
+        consoleStatus.className = "console-status-indicator text-deny";
+        consoleOutput.textContent = "Erro: Argumentos da Tool não contêm um JSON válido.";
+        return;
+      }
+
+      consoleStatus.textContent = "SENDING...";
+      consoleStatus.className = "console-status-indicator text-quarantine";
+      consoleOutput.textContent = "Enviando requisição de política para o Render...";
+
+      const requestBody = {
+        tool: {
+          name: toolName,
+          riskLevel: riskLevel,
+          category: category
+        },
+        args: args,
+        inputSource: inputSource,
+        turnToolCallCount: 0,
+        spend: {
+          hourlyByCategory: { transfer: 0 },
+          dailyByCategory: { transfer: 0 }
+        }
+      };
+
+      try {
+        const response = await fetch(`${url}/evaluate`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": apiKey
+          },
+          body: JSON.stringify(requestBody)
+        });
+
+        const data = await response.json();
+        
+        consoleStatus.textContent = "COMPLETED";
+        consoleStatus.className = "console-status-indicator text-allow";
+
+        let badgeHtml = "";
+        if (data.action === "allow") {
+          badgeHtml = `<div class="decision-badge-large allow">ALLOW (200 OK)</div>`;
+        } else if (data.action === "deny") {
+          badgeHtml = `<div class="decision-badge-large deny">DENY (403 FORBIDDEN)</div>`;
+        } else {
+          badgeHtml = `<div class="decision-badge-large quarantine">QUARANTINE (202 ACCEPTED)</div>`;
+        }
+
+        consoleOutput.innerHTML = `
+${badgeHtml}
+<strong>Servidor:</strong> ${url}
+<strong>Served At:</strong> ${data.servedAt || new Date().toISOString()}
+<strong>Request Hash:</strong> ${data.requestHash || 'N/A'}
+<strong>Args Hash:</strong> ${data.argsHash || 'N/A'}
+<strong>Rules Triggered:</strong> ${JSON.stringify(data.rulesTriggered || [], null, 2)}
+<strong>Reason Code:</strong> <span class="text-${data.action}">${data.reasonCode || 'NONE'}</span>
+<strong>Human Message:</strong> ${data.humanMessage || 'No triggered rules.'}
+
+<strong>Raw Response:</strong>
+${JSON.stringify(data, null, 2)}
+        `;
+
+        // refresh header health checks since it went through
+        checkRenderHealth();
+
+      } catch (err) {
+        consoleStatus.textContent = "FAILED";
+        consoleStatus.className = "console-status-indicator text-deny";
+        consoleOutput.textContent = `Falha na requisição: ${err.message}\n\nVerifique se:\n1. O endereço do Render está correto.\n2. A chave de API (x-api-key) é válida.\n3. O servidor no Render terminou de inicializar (pode levar alguns minutos na categoria Free).`;
+      }
+    }
+  </script>
+</body>
+</html>
