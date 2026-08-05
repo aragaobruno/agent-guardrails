@@ -2,6 +2,20 @@
 
 Deterministic, auditable policy layer for LLM agents.
 
+## Live demo
+
+Explore the interactive playground and security dashboard live:
+- 🖥️ **Technical Dashboard & Playground**: [https://aragaobruno.github.io/agent-guardrails/](https://aragaobruno.github.io/agent-guardrails/)
+- ⚙️ **API Service**: [https://agent-guardrails-api-fs83.onrender.com/healthz](https://agent-guardrails-api-fs83.onrender.com/healthz)
+
+### Dashboard Screenshot
+![agent-guardrails Technical Dashboard](docs/screenshots/hero.png)
+
+### Rule Verification Examples
+| Evaluation (ALLOW) | Evaluation (DENY) |
+| :---: | :---: |
+| ![Allow Decision](docs/screenshots/allow.png) | ![Deny Decision](docs/screenshots/deny.png) |
+
 Every tool call an agent wants to make is evaluated against an ordered set of
 rules **before** execution. The decision (`allow` / `quarantine` / `deny`) is
 computed with zero LLM involvement and is fully auditable: each decision carries
