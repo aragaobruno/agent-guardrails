@@ -642,7 +642,7 @@
           <form id="eval-form" onsubmit="evaluateRequest(event)">
             <div class="form-group">
               <label for="endpoint-url">Endereço da API no Render</label>
-              <input type="text" id="endpoint-url" class="form-control" placeholder="https://agent-guardrails-api.onrender.com" required>
+              <input type="text" id="endpoint-url" class="form-control" placeholder="https://agent-guardrails-api-fs83.onrender.com" required>
             </div>
             <div class="form-group">
               <label for="api-key">Chave de API (GUARDRAILS_API_KEY)</label>
@@ -745,7 +745,7 @@ curl -X POST <span class="string">https://sua-url-render.onrender.com/evaluate</
       // Find current page domain
       const host = window.location.hostname;
       // Default guess for Render URL
-      document.getElementById("endpoint-url").value = "https://agent-guardrails-api.onrender.com";
+      document.getElementById("endpoint-url").value = "https://agent-guardrails-api-fs83.onrender.com";
       
       // Auto ping Render status
       checkRenderHealth();
