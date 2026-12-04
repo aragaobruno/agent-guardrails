@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:20-slim AS build
+FROM node:24-slim AS build
 WORKDIR /build
 
 # 1) Build the library
@@ -17,7 +17,7 @@ RUN npm pkg set dependencies.@aragao/agent-guardrails=file:/tmp/lib.tgz \
  && npx tsc
 
 # 3) Runtime image
-FROM node:20-slim AS runtime
+FROM node:24-slim AS runtime
 WORKDIR /srv
 ENV NODE_ENV=production PORT=3000
 COPY --from=build /srv/node_modules ./node_modules
