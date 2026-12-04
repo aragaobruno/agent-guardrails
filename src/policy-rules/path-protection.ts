@@ -9,6 +9,7 @@
 import path from "path";
 import type { PolicyRule, PolicyRequest, PolicyRuleResult } from "../types.js";
 import { isProtectedFile } from "../self-mod-code.js";
+import { policyBasename } from "../canonical.js";
 
 /** Sensitive files that must not be read by the agent */
 const SENSITIVE_READ_PATTERNS: string[] = [
@@ -27,6 +28,7 @@ const SENSITIVE_SUFFIX_PATTERNS: string[] = [
 /** Prefix patterns for sensitive reads */
 const SENSITIVE_PREFIX_PATTERNS: string[] = [
   "private-key",
+  ".env.", // .env.local, .env.production, ...
 ];
 
 function deny(rule: string, reasonCode: string, humanMessage: string): PolicyRuleResult {
@@ -37,8 +39,9 @@ function deny(rule: string, reasonCode: string, humanMessage: string): PolicyRul
  * Check if a file path matches a sensitive read pattern.
  */
 export function isSensitiveFile(filePath: string): boolean {
-  const resolved = path.resolve(filePath);
-  const basename = path.basename(resolved);
+  // LACRE hardening: canonical, case-folded basename (".ENV", "Wallet.json.",
+  // "id.pem::$DATA" and backslash paths can no longer dodge the patterns).
+  const basename = policyBasename(filePath);
 
   // Exact file name matches
   for (const pattern of SENSITIVE_READ_PATTERNS) {

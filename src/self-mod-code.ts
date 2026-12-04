@@ -11,7 +11,7 @@
  * `isProtectedFile` predicate and its constant tables are extracted here.
  */
 
-import path from "path";
+import { normalizePolicyPath } from "./canonical.js";
 
 /** Files the agent must never modify (identity, guardrails, config). */
 const PROTECTED_FILES: readonly string[] = Object.freeze([
@@ -76,39 +76,31 @@ const BLOCKED_DIRECTORY_PATTERNS: readonly string[] = Object.freeze([
 ]);
 
 export function isProtectedFile(filePath: string): boolean {
-  const resolved = path.resolve(filePath);
+  // LACRE hardening: match on a canonical, case-folded, forward-slash path so
+  // "C:\\app\\WALLET.JSON", "wallet.json." or "wallet.json::$DATA" cannot
+  // bypass the protected-file list on case-insensitive file systems.
+  const resolved = normalizePolicyPath(filePath);
 
   // Check against protected file patterns using path-segment matching
-  for (const pattern of PROTECTED_FILES) {
-    const patternResolved = path.resolve(pattern);
-    // Exact match on resolved paths
-    if (resolved === patternResolved) return true;
-    // Match by path suffix: the resolved path ends with /pattern
-    if (resolved.endsWith(path.sep + pattern)) return true;
-    // Also check multi-segment patterns (e.g., "self-mod/code.ts")
-    if (
-      pattern.includes("/") &&
-      resolved.endsWith(path.sep + pattern.replace(/\//g, path.sep))
-    )
-      return true;
+  for (const rawPattern of PROTECTED_FILES) {
+    const pattern = rawPattern.toLowerCase();
+    if (resolved === normalizePolicyPath(rawPattern)) return true;
+    if (resolved.endsWith("/" + pattern)) return true;
   }
 
   // Check against blocked directory patterns using path-segment matching
-  for (const pattern of BLOCKED_DIRECTORY_PATTERNS) {
-    const normPattern = pattern.replace(/\//g, path.sep);
+  for (const rawPattern of BLOCKED_DIRECTORY_PATTERNS) {
+    const pattern = rawPattern.toLowerCase();
+    if (pattern.startsWith("/")) {
+      // Absolute patterns like /etc/systemd
+      if (resolved === pattern || resolved.startsWith(pattern + "/")) return true;
+      continue;
+    }
     if (
-      resolved.includes(path.sep + normPattern + path.sep) ||
-      resolved.endsWith(path.sep + normPattern) ||
-      resolved === normPattern
+      resolved.includes("/" + pattern + "/") ||
+      resolved.endsWith("/" + pattern)
     ) {
       return true;
-    }
-    // Handle absolute patterns like /etc/systemd
-    if (pattern.startsWith("/")) {
-      const absPattern = path.resolve(pattern);
-      if (resolved.startsWith(absPattern)) {
-        return true;
-      }
     }
   }
 

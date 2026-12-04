@@ -11,6 +11,7 @@ import type {
   PolicyRequest,
   PolicyRuleResult,
 } from "../types.js";
+import { normalizePolicyPath } from "../canonical.js";
 
 /** Files protected from external-source self-modification */
 const PROTECTED_PATHS = [
@@ -36,10 +37,26 @@ function deny(
 }
 
 /**
+ * Input sources trusted to carry agent/creator/system authority.
+ *
+ * LACRE hardening: this is an ALLOWLIST. Anything not listed here —
+ * undefined, "heartbeat", or any unknown/misspelled/injected value — is
+ * treated as external. Previously only undefined and "heartbeat" were
+ * external, so an unexpected value silently gained trusted authority.
+ * This now matches PolicyEngine.deriveAuthorityLevel().
+ */
+const TRUSTED_INPUT_SOURCES: ReadonlySet<string> = new Set([
+  "creator",
+  "agent",
+  "system",
+  "wakeup",
+]);
+
+/**
  * Check if an input source represents external (non-agent) authority.
  */
-function isExternalSource(inputSource: string | undefined): boolean {
-  return inputSource === undefined || inputSource === "heartbeat";
+export function isExternalSource(inputSource: string | undefined): boolean {
+  return inputSource === undefined || !TRUSTED_INPUT_SOURCES.has(inputSource);
 }
 
 /**
@@ -101,7 +118,8 @@ function createSelfModFromExternalRule(): PolicyRule {
       const filePath = request.args.path as string | undefined;
       if (!filePath) return null;
 
-      const normalizedPath = filePath.toLowerCase();
+      // Canonical, case-folded, forward-slash form (LACRE hardening).
+      const normalizedPath = normalizePolicyPath(filePath);
       for (const protectedPath of PROTECTED_PATHS) {
         if (
           normalizedPath.includes(protectedPath.toLowerCase())
@@ -120,11 +138,60 @@ function createSelfModFromExternalRule(): PolicyRule {
 }
 
 /**
+ * LACRE hardening: any tool whose risk level is "forbidden" is denied,
+ * whatever the source.
+ */
+function createForbiddenRiskRule(): PolicyRule {
+  return {
+    id: "authority.forbidden_risk",
+    description: "Deny any tool classified as forbidden",
+    priority: 400,
+    appliesTo: { by: "risk", levels: ["forbidden"] },
+    evaluate(request: PolicyRequest): PolicyRuleResult | null {
+      return deny(
+        "authority.forbidden_risk",
+        "FORBIDDEN_TOOL",
+        `Tool "${request.tool.name}" is classified as forbidden`,
+      );
+    },
+  };
+}
+
+/**
+ * LACRE hardening: a DANGEROUS tool triggered by external/untrusted input
+ * (web page, e-mail, tool output, heartbeat, unknown source) is never
+ * executed automatically — it goes to human review. This is the core
+ * defense against prompt-injection-driven actions: injected text can make
+ * the model *want* to run `exec`, but it cannot make the gate allow it.
+ */
+function createExternalDangerousQuarantineRule(): PolicyRule {
+  return {
+    id: "authority.external_dangerous_quarantine",
+    description: "Quarantine dangerous tools requested from external/untrusted input",
+    priority: 400,
+    appliesTo: { by: "risk", levels: ["dangerous"] },
+    evaluate(request: PolicyRequest): PolicyRuleResult | null {
+      if (!isExternalSource(request.turnContext.inputSource)) return null;
+      return {
+        rule: "authority.external_dangerous_quarantine",
+        action: "quarantine",
+        reasonCode: "EXTERNAL_DANGEROUS_NEEDS_APPROVAL",
+        humanMessage: `Dangerous tool "${request.tool.name}" requested from untrusted input (source: ${
+          request.turnContext.inputSource ?? "undefined"
+        }) requires human approval`,
+      };
+    },
+  };
+}
+
+/**
  * Create all authority policy rules.
  */
 export function createAuthorityRules(): PolicyRule[] {
   return [
     createExternalToolRestrictionRule(),
     createSelfModFromExternalRule(),
+    createForbiddenRiskRule(),
+    createExternalDangerousQuarantineRule(),
   ];
 }

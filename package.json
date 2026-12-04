@@ -1,6 +1,6 @@
 {
   "name": "@aragao/agent-guardrails",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Deterministic, auditable policy layer for LLM agents (spend limits, rate limits, path protection, command safety, prompt-injection defense).",
   "type": "module",
   "main": "dist/index.js",
@@ -11,7 +11,9 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "keywords": [
     "llm",
     "agent",
@@ -30,7 +32,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "better-sqlite3": "^11.0.0",
+    "better-sqlite3": "^12.11.1",
     "ulid": "^2.3.0"
   },
   "devDependencies": {

@@ -22,6 +22,7 @@ import {
   NullDecisionSink,
   type DecisionSink,
 } from "./persistence/sqlite.js";
+import { canonicalJson } from "./canonical.js";
 
 /** Duck-type check: is this a better-sqlite3 Database handle? */
 function isDatabase(x: unknown): x is Database.Database {
@@ -32,9 +33,31 @@ function isDatabase(x: unknown): x is Database.Database {
   );
 }
 
+/** Thrown by logDecision() in strict-audit mode when the sink fails. */
+export class AuditWriteError extends Error {
+  constructor(cause: unknown) {
+    super(
+      `AUDIT_WRITE_FAILED: decision could not be persisted (${
+        cause instanceof Error ? cause.message : String(cause)
+      })`,
+    );
+    this.name = "AuditWriteError";
+  }
+}
+
+export interface PolicyEngineOptions {
+  /**
+   * Strict audit ("no evidence, no action"). When true, logDecision() throws
+   * AuditWriteError if the sink fails, so callers MUST NOT execute the tool.
+   * Default false keeps the original invariant I4 (log failure never blocks).
+   */
+  strictAudit?: boolean;
+}
+
 export class PolicyEngine {
   private sink: DecisionSink;
   private rules: PolicyRule[];
+  private strictAudit: boolean;
 
   /**
    * @param sink  A DecisionSink, a raw better-sqlite3 Database (wrapped in a
@@ -44,7 +67,9 @@ export class PolicyEngine {
   constructor(
     sink: DecisionSink | Database.Database | undefined,
     rules: PolicyRule[],
+    options: PolicyEngineOptions = {},
   ) {
+    this.strictAudit = options.strictAudit === true;
     if (sink === undefined) {
       this.sink = new NullDecisionSink();
     } else if (isDatabase(sink)) {
@@ -73,9 +98,23 @@ export class PolicyEngine {
 
     for (const rule of applicableRules) {
       rulesEvaluated.push(rule.id);
-      const result = rule.evaluate(request);
 
-      if (result === null) {
+      // LACRE hardening (fail-closed): a rule that throws must never let the
+      // call through. Any exception becomes an immediate deny.
+      let result: ReturnType<PolicyRule["evaluate"]>;
+      try {
+        result = rule.evaluate(request);
+      } catch (err) {
+        rulesTriggered.push(rule.id);
+        overallAction = "deny";
+        reasonCode = "RULE_ERROR";
+        humanMessage = `Rule "${rule.id}" failed during evaluation (${
+          err instanceof Error ? err.message : String(err)
+        }); denied fail-closed`;
+        break;
+      }
+
+      if (result === null || result === undefined) {
         continue;
       }
 
@@ -95,8 +134,9 @@ export class PolicyEngine {
       }
     }
 
+    // Canonical JSON: same logical args → same hash, regardless of key order.
     const argsHash = createHash("sha256")
-      .update(JSON.stringify(request.args))
+      .update(canonicalJson(request.args ?? {}))
       .digest("hex");
 
     const authorityLevel = PolicyEngine.deriveAuthorityLevel(
@@ -138,8 +178,13 @@ export class PolicyEngine {
 
     try {
       this.sink.log(row);
-    } catch {
-      // Don't let logging failures block tool execution (invariant I4)
+    } catch (err) {
+      if (this.strictAudit) {
+        // "No evidence, no action": surface the failure so the caller
+        // refuses to execute the tool.
+        throw new AuditWriteError(err);
+      }
+      // Default (invariant I4): logging failures never block tool execution.
     }
   }
 

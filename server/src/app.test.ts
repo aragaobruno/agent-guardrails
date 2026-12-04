@@ -56,7 +56,7 @@ describe("/evaluate", () => {
     expect(body.argsHash).toMatch(/^[a-f0-9]{64}$/);
     expect(body.requestHash).toMatch(/^[a-f0-9]{64}$/);
     expect(body.servedAt).toBeTruthy();
-    expect(body.version).toBe("0.1.0");
+    expect(body.version).toBe("0.2.0");
   });
 
   it("denies shell injection in an interpolated field (403)", async () => {

@@ -1,6 +1,7 @@
 # Extraction report
 
-Source: `github.com/Conway-Research/automaton` (shallow clone, extracted YYYY-MM).
+Source: `github.com/Conway-Research/automaton` (shallow clone, extracted 2026-08).
+Upstream license: MIT, Copyright (c) 2026 Conway — notice retained in `LICENSE`.
 Target: `@aragao/agent-guardrails`.
 
 ## Files extracted (logic preserved verbatim unless noted)

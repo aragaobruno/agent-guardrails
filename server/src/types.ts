@@ -14,15 +14,23 @@ import type {
   AuthorityLevel,
 } from "@aragao/agent-guardrails";
 
-/** A tool descriptor as sent over the wire. */
+/**
+ * A tool descriptor as sent over the wire.
+ *
+ * riskLevel/category are accepted for backward compatibility but IGNORED for
+ * registered tools: the server-side tool registry is authoritative.
+ */
 export interface WireTool {
   name: string;
   description?: string;
-  riskLevel: RiskLevel;
-  category: ToolCategory;
+  riskLevel?: RiskLevel;
+  category?: ToolCategory;
 }
 
-/** Optional spend snapshot the caller can supply for financial rules. */
+/**
+ * Optional spend snapshot. It can only make limits stricter: the server uses
+ * max(server-recorded spend, snapshot).
+ */
 export interface WireSpendSnapshot {
   hourlyByCategory?: Partial<Record<string, number>>;
   dailyByCategory?: Partial<Record<string, number>>;

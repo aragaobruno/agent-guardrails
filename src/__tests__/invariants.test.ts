@@ -104,14 +104,21 @@ describe("I1 — determinism", () => {
     }
   });
 
-  it("argsHash is stable and equals sha256 of the serialized args", () => {
+  it("argsHash is stable and equals sha256 of the canonical (key-sorted) args", () => {
     const engine = createGuardrails({ rules: [] });
     const args = { to: "0xabc", amount: 42 };
     const d = engine.evaluate(req("transfer", args));
     const expected = createHash("sha256")
-      .update(JSON.stringify(args))
+      .update(JSON.stringify({ amount: 42, to: "0xabc" }))
       .digest("hex");
     expect(d.argsHash).toBe(expected);
+  });
+
+  it("argsHash is independent of key insertion order", () => {
+    const engine = createGuardrails({ rules: [] });
+    const a = engine.evaluate(req("transfer", { to: "0xabc", amount: 42, meta: { b: 1, a: 2 } }));
+    const b = engine.evaluate(req("transfer", { meta: { a: 2, b: 1 }, amount: 42, to: "0xabc" }));
+    expect(a.argsHash).toBe(b.argsHash);
   });
 });
 

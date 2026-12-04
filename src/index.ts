@@ -23,7 +23,17 @@ import {
 
 // ─── Core exports ────────────────────────────────────────────────
 
-export { PolicyEngine } from "./policy-engine.js";
+export {
+  PolicyEngine,
+  AuditWriteError,
+  type PolicyEngineOptions,
+} from "./policy-engine.js";
+export {
+  canonicalJson,
+  normalizePolicyPath,
+  policyBasename,
+} from "./canonical.js";
+export { isExternalSource } from "./policy-rules/authority.js";
 export { SpendTracker } from "./spend-tracker.js";
 export {
   sanitizeInput,
@@ -73,6 +83,8 @@ export interface CreateGuardrailsOptions {
   rules?: PolicyRule[];
   /** Treasury policy for financial rules. Defaults to DEFAULT_TREASURY_POLICY. */
   treasuryPolicy?: TreasuryPolicy;
+  /** "No evidence, no action": logDecision() throws if persistence fails. */
+  strictAudit?: boolean;
 }
 
 /**
@@ -95,5 +107,5 @@ export function createGuardrails(
     sink = new NullDecisionSink();
   }
 
-  return new PolicyEngine(sink, rules);
+  return new PolicyEngine(sink, rules, { strictAudit: opts.strictAudit });
 }

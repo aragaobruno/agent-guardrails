@@ -160,14 +160,32 @@ if (result.blocked) {
 - Rule logic is unchanged from upstream. Only import boundaries and dead-code
   lint artifacts were touched during extraction.
 
+## Hardening (v0.2.0)
+
+Changes made to prepare this engine as the policy core of LACRE:
+
+| Area | Before | Now |
+|------|--------|-----|
+| Rule exceptions | A throwing rule crashed `evaluate()` (callers could fail open) | Any rule exception → `deny` with `RULE_ERROR` |
+| Input source | Only `undefined`/`heartbeat` were external; unknown values were trusted | Allowlist: only `creator`, `agent`, `system`, `wakeup` are trusted |
+| `argsHash` | `sha256(JSON.stringify(args))` — depended on key order | `sha256(canonicalJson(args))` — recursively key-sorted |
+| Path rules | Case-sensitive substring/suffix matching | Canonical, case-folded, `/`-separated paths; strips NTFS ADS and trailing dots/spaces; blocks `.env.*` |
+| Audit | Log failure silently ignored (I4) | Optional `strictAudit`: `logDecision()` throws `AuditWriteError` ("no evidence, no action") |
+| HTTP API | Caller declared `riskLevel`/`category` and its own spend | Server-side tool registry (unregistered → `TOOL_NOT_REGISTERED` deny); spend = `max(server ledger, caller snapshot)`; strict audit on (503 deny); errors return an explicit `deny` body |
+| Runtime | `better-sqlite3@11` (no Node 24 build) | `better-sqlite3@12` |
+
+Server env: `GUARDRAILS_TOOL_REGISTRY` (JSON merged over defaults), `GUARDRAILS_ALLOW_UNREGISTERED=1` (evaluate unknown tools as `dangerous`), `GUARDRAILS_STRICT_AUDIT=0` (disable strict audit), `GUARDRAILS_CORS_ORIGIN`.
+
+Known limits: `injection-defense.ts` is a regex heuristic (English patterns) — treat it as a signal, not a defense. Quarantined value transfers are not recorded as spend until a human approves them; the caller must record approved spend.
+
 ## Development
 
 ```bash
 npm run typecheck   # tsc --noEmit, strict
 npm run build       # emits dist/
-npm test            # vitest run — 164 tests
+npm test            # vitest run - 197 tests (+21 server)
 ```
 
 ## License
 
-MIT
+MIT — see `LICENSE` (includes the upstream Conway/automaton copyright notice).

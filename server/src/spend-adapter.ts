@@ -1,51 +1,117 @@
 /**
- * Wire-snapshot SpendTracker.
+ * Spend tracking for the HTTP API.
  *
- * The HTTP API is stateless per request for spend: the caller sends the current
- * hourly/daily spend snapshot, and the financial rules read from it. This avoids
- * making the server the source of truth for the caller's wallet while still
- * enforcing caps deterministically.
+ * LACRE hardening: the server is now the source of truth for spend.
+ * Previously the caller sent its own hourly/daily spend snapshot, so a
+ * compromised agent could report "0 spent" and bypass every cap. Now:
+ *
+ *   effective spend = max(server-recorded spend, caller snapshot)
+ *
+ * The caller's snapshot can only make limits STRICTER, never looser.
+ * Every allowed financial call is recorded server-side (see app.ts).
  */
 
-import type {
-  SpendTrackerInterface,
-  SpendEntry,
-  SpendCategory,
-  TreasuryPolicy,
-  LimitCheckResult,
+import {
+  SpendTracker,
+  type SpendTrackerInterface,
+  type SpendEntry,
+  type SpendCategory,
+  type TreasuryPolicy,
+  type LimitCheckResult,
 } from "@aragao/agent-guardrails";
+import type Database from "better-sqlite3";
 import type { WireSpendSnapshot } from "./types.js";
 
-export class SnapshotSpendTracker implements SpendTrackerInterface {
-  private hourly: Record<string, number>;
-  private daily: Record<string, number>;
+function snapshotValue(
+  map: Partial<Record<string, number>> | undefined,
+  category: string,
+): number {
+  const v = map?.[category];
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+}
 
-  constructor(snapshot?: WireSpendSnapshot) {
-    this.hourly = {};
-    this.daily = {};
-    for (const [k, v] of Object.entries(snapshot?.hourlyByCategory ?? {})) {
-      if (typeof v === "number") this.hourly[k] = v;
-    }
-    for (const [k, v] of Object.entries(snapshot?.dailyByCategory ?? {})) {
-      if (typeof v === "number") this.daily[k] = v;
-    }
+export function computeLimit(
+  amount: number,
+  category: SpendCategory,
+  limits: TreasuryPolicy,
+  currentHourlySpend: number,
+  currentDailySpend: number,
+): LimitCheckResult {
+  let limitHourly: number;
+  let limitDaily: number;
+
+  if (category === "transfer") {
+    limitHourly = limits.maxHourlyTransferCents;
+    limitDaily = limits.maxDailyTransferCents;
+  } else if (category === "x402") {
+    limitHourly = limits.maxX402PaymentCents * 10;
+    limitDaily = limits.maxX402PaymentCents * 50;
+  } else {
+    limitHourly = Math.ceil(limits.maxInferenceDailyCents / 6);
+    limitDaily = limits.maxInferenceDailyCents;
   }
 
-  recordSpend(_entry: SpendEntry): void {
-    // Stateless per request: recording is a no-op. Callers persist their own
-    // spend and send a fresh snapshot next time.
+  if (currentHourlySpend + amount > limitHourly) {
+    return {
+      allowed: false,
+      reason: `Hourly spend cap exceeded: ${currentHourlySpend} + ${amount} > ${limitHourly}`,
+      currentHourlySpend,
+      currentDailySpend,
+      limitHourly,
+      limitDaily,
+    };
+  }
+  if (currentDailySpend + amount > limitDaily) {
+    return {
+      allowed: false,
+      reason: `Daily spend cap exceeded: ${currentDailySpend} + ${amount} > ${limitDaily}`,
+      currentHourlySpend,
+      currentDailySpend,
+      limitHourly,
+      limitDaily,
+    };
+  }
+  return {
+    allowed: true,
+    currentHourlySpend,
+    currentDailySpend,
+    limitHourly,
+    limitDaily,
+  };
+}
+
+export class AuthoritativeSpendTracker implements SpendTrackerInterface {
+  private server: SpendTracker;
+  private snapshot?: WireSpendSnapshot;
+
+  constructor(db: Database.Database, snapshot?: WireSpendSnapshot) {
+    this.server = new SpendTracker(db);
+    this.snapshot = snapshot;
+  }
+
+  recordSpend(entry: SpendEntry): void {
+    this.server.recordSpend(entry);
   }
 
   getHourlySpend(category: SpendCategory): number {
-    return this.hourly[category] ?? 0;
+    return Math.max(
+      this.server.getHourlySpend(category),
+      snapshotValue(this.snapshot?.hourlyByCategory, category),
+    );
   }
 
   getDailySpend(category: SpendCategory): number {
-    return this.daily[category] ?? 0;
+    return Math.max(
+      this.server.getDailySpend(category),
+      snapshotValue(this.snapshot?.dailyByCategory, category),
+    );
   }
 
-  getTotalSpend(category: SpendCategory, _since: Date): number {
-    return this.getDailySpend(category);
+  getTotalSpend(category: SpendCategory, since: Date): number {
+    return Math.max(
+      this.server.getTotalSpend(category, since),
+      snapshotValue(this.snapshot?.dailyByCategory, category),
+    );
   }
 
   checkLimit(
@@ -53,53 +119,23 @@ export class SnapshotSpendTracker implements SpendTrackerInterface {
     category: SpendCategory,
     limits: TreasuryPolicy,
   ): LimitCheckResult {
-    const currentHourlySpend = this.getHourlySpend(category);
-    const currentDailySpend = this.getDailySpend(category);
-
-    let limitHourly: number;
-    let limitDaily: number;
-
-    if (category === "transfer") {
-      limitHourly = limits.maxHourlyTransferCents;
-      limitDaily = limits.maxDailyTransferCents;
-    } else if (category === "x402") {
-      limitHourly = limits.maxX402PaymentCents * 10;
-      limitDaily = limits.maxX402PaymentCents * 50;
-    } else {
-      limitHourly = Math.ceil(limits.maxInferenceDailyCents / 6);
-      limitDaily = limits.maxInferenceDailyCents;
-    }
-
-    if (currentHourlySpend + amount > limitHourly) {
-      return {
-        allowed: false,
-        reason: `Hourly spend cap exceeded: ${currentHourlySpend} + ${amount} > ${limitHourly}`,
-        currentHourlySpend,
-        currentDailySpend,
-        limitHourly,
-        limitDaily,
-      };
-    }
-    if (currentDailySpend + amount > limitDaily) {
-      return {
-        allowed: false,
-        reason: `Daily spend cap exceeded: ${currentDailySpend} + ${amount} > ${limitDaily}`,
-        currentHourlySpend,
-        currentDailySpend,
-        limitHourly,
-        limitDaily,
-      };
-    }
-    return {
-      allowed: true,
-      currentHourlySpend,
-      currentDailySpend,
-      limitHourly,
-      limitDaily,
-    };
+    return computeLimit(
+      amount,
+      category,
+      limits,
+      this.getHourlySpend(category),
+      this.getDailySpend(category),
+    );
   }
 
-  pruneOldRecords(_retentionDays: number): number {
-    return 0;
+  pruneOldRecords(retentionDays: number): number {
+    return this.server.pruneOldRecords(retentionDays);
   }
 }
+
+/** Tools whose allowed calls move value, and the spend category they count against. */
+export const FINANCIAL_TOOL_CATEGORY: Readonly<Record<string, SpendCategory>> = {
+  transfer_credits: "transfer",
+  fund_child: "transfer",
+  x402_fetch: "x402",
+};

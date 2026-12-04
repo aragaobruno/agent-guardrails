@@ -215,7 +215,7 @@ describe("Authority Rules", () => {
       expect(decision.reasonCode).toBe("EXTERNAL_DANGEROUS_TOOL");
     });
 
-    it("allows register_erc8004 from external input", () => {
+    it("quarantines (not denies) dangerous register_erc8004 from external input [LACRE]", () => {
       const rules = createAuthorityRules();
       const engine = new PolicyEngine(db, rules);
 
@@ -227,10 +227,10 @@ describe("Authority Rules", () => {
       const request = createRequest(tool, {}, undefined);
 
       const decision = engine.evaluate(request);
-      expect(decision.action).toBe("allow");
+      expect(decision.action).toBe("quarantine");
     });
 
-    it("allows register_erc8004 from heartbeat input", () => {
+    it("quarantines (not denies) dangerous register_erc8004 from heartbeat input [LACRE]", () => {
       const rules = createAuthorityRules();
       const engine = new PolicyEngine(db, rules);
 
@@ -242,10 +242,10 @@ describe("Authority Rules", () => {
       const request = createRequest(tool, {}, "heartbeat");
 
       const decision = engine.evaluate(request);
-      expect(decision.action).toBe("allow");
+      expect(decision.action).toBe("quarantine");
     });
 
-    it("allows give_feedback from external input", () => {
+    it("quarantines (not denies) dangerous give_feedback from external input [LACRE]", () => {
       const rules = createAuthorityRules();
       const engine = new PolicyEngine(db, rules);
 
@@ -257,7 +257,7 @@ describe("Authority Rules", () => {
       const request = createRequest(tool, {}, undefined);
 
       const decision = engine.evaluate(request);
-      expect(decision.action).toBe("allow");
+      expect(decision.action).toBe("quarantine");
     });
 
     it("allows destructive tools from agent input", () => {
