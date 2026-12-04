@@ -19,7 +19,7 @@
  */
 
 import { createHash, timingSafeEqual } from "crypto";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import Database from "better-sqlite3";
 import {
   PolicyEngine,
@@ -93,9 +93,10 @@ export function buildApp(opts: BuildAppOptions): FastifyInstance {
   const engine = new PolicyEngine(new SqliteDecisionSink(db), rules, { strictAudit });
 
   // Fail-closed error handler: never let an error look like an allow.
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((rawErr, _req, reply) => {
+    const err = rawErr as FastifyError;
     const statusCode =
-      typeof err.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 500
+      typeof err?.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 500
         ? err.statusCode
         : 500;
     if (statusCode >= 500) app.log.error(err);
